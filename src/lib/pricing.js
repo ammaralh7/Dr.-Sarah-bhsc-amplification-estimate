@@ -172,7 +172,7 @@ export function quoteLines(s) {
   }
   if (s.molds) out.push({ label: s.molds === 2 ? "Earmolds (two)" : s.n === 2 ? `Earmold (${s.moldEar === "L" ? "left" : "right"} ear)` : "Earmold (one)", sub: "", amount: FEES.molds[s.molds] });
   // Patient-facing: never show BHSC cost here (the estimate is copied for patients).
-  s.addons.forEach((a) => out.push({ label: a.name, sub: "Accessory", amount: a.price }));
+  s.addons.forEach((a) => out.push({ label: a.name, sub: a.kind === "charger" ? "Charger" : "Accessory", amount: a.price }));
   return out;
 }
 export const quoteTotal = (s) => Math.round(quoteLines(s).reduce((a, l) => a + l.amount, 0) * 100) / 100;

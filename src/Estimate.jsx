@@ -7,7 +7,7 @@ import { EarOrder, blankEar } from "@/components/order";
 import { cn } from "@/lib/utils";
 import {
   MODELS, ADDONS, OTHER_ITEMS, addonKind, TIERS, FEES, MFRS, STYLES, money, fits, isCros, styleAvailable, modelsFor, billingCode, quoteLines, quoteTotal, modelKey,
-  EAR_NAMES, mixed, earsInUse, earModel, orderReady, orderMfrs, accessoriesFor, accessoryPrice, earPrice, MIXED_CONFIRMED, refund, crosPair, includedText,
+  EAR_NAMES, mixed, earsInUse, earModel, orderReady, orderMfrs, accessoryPrice, earPrice, MIXED_CONFIRMED, refund, crosPair, includedText,
   POLICY, pct, programOf,
 } from "@/lib/pricing";
 import { copyText } from "@/lib/copy";
@@ -20,6 +20,8 @@ export default function Estimate({ menu = null, seed = null }) {
   const [s, setS] = useState(blank);
   const [toast, setToast] = useState(0);
   const [accOpen, setAccOpen] = useState(false);
+  const [accKind, setAccKind] = useState("accessory");   // which list the sheet shows: "charger" or "accessory"
+  const openAcc = (kind) => { setAccKind(kind); setAccOpen(true); };
   const estimateRef = useRef(null);
   const set = (patch) => setS((p) => ({ ...p, ...patch }));
   const setEar = (i, patch) => setS((p) => ({ ...p, code: "", ears: p.ears.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
@@ -36,7 +38,6 @@ export default function Estimate({ menu = null, seed = null }) {
   const k = s.n === 2 ? 1 : 0;
   const names = earsInUse(s).map(earModel).filter(Boolean).map((m) => m[1]);
   const twoEars = mixed(s);
-  const accList = accessoriesFor(s);
 
   return (
     <div className="min-h-screen pb-36 lg:pb-10">
@@ -90,7 +91,7 @@ export default function Estimate({ menu = null, seed = null }) {
         )}
 
         <div role="group" aria-label="Accessories" className="flex min-w-0 flex-wrap items-center gap-2 rounded-[12px] bg-card px-4 py-2">
-          <span className="mr-1 shrink-0 text-[12px] font-semibold uppercase tracking-[0.03em] text-label2">Accessories</span>
+          <span className="mr-1 shrink-0 text-[12px] font-semibold uppercase tracking-[0.03em] text-label2">Chargers & accessories</span>
           {s.addons.map((a) => (
             <span key={a.name} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-fill pl-3 pr-1 text-[14px]">
               {a.name}<span className="tnum text-label2">{money(a.price)}</span>
@@ -100,10 +101,12 @@ export default function Estimate({ menu = null, seed = null }) {
               </button>
             </span>
           ))}
-          <button type="button" onClick={() => setAccOpen(true)}
-            className="press inline-flex h-8 items-center gap-1 rounded-full px-2 text-[14px] font-semibold text-tint hover:bg-tint-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint">
-            <Plus className="h-4 w-4" strokeWidth={2.6} />Add accessory
-          </button>
+          {[["charger", "Add charger"], ["accessory", "Add accessory"]].map(([kind, label]) => (
+            <button key={kind} type="button" onClick={() => openAcc(kind)}
+              className="press inline-flex h-8 items-center gap-1 rounded-full px-2 text-[14px] font-semibold text-tint hover:bg-tint-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tint">
+              <Plus className="h-4 w-4" strokeWidth={2.6} />{label}
+            </button>
+          ))}
           <span className="ml-auto text-[12px] text-label2">Patient prices</span>
         </div>
 
@@ -127,7 +130,7 @@ export default function Estimate({ menu = null, seed = null }) {
         amount={ready ? money(quoteTotal(s)) : "—"}
         action={ready ? <Capsule onClick={() => estimateRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>Review</Capsule> : null} />
 
-      <AccessorySheet open={accOpen} onClose={() => setAccOpen(false)} s={s} set={set} list={accList} mfrs={orderMfrs(s)} />
+      <AccessorySheet open={accOpen} onClose={() => setAccOpen(false)} s={s} set={set} kind={accKind} mfrs={orderMfrs(s)} />
       {/* Copy confirmation: Undo Pill (21st.dev #29941, components/ui/undo-pill.tsx); OK closes it early */}
       <div className="pointer-events-none fixed inset-x-0 bottom-[calc(6.5rem+env(safe-area-inset-bottom,0px))] z-50 flex justify-center px-4 lg:bottom-8">
         <UndoPill open={toast > 0} label="Estimate copied" duration={4} undoLabel="OK" onUndo={() => setToast(0)} onExpire={() => setToast(0)} />
@@ -344,28 +347,35 @@ function RefundMath({ m, pair }) {
   );
 }
 
-/* Accessories: the manufacturer's list (switches) plus any other accessory typed in with its BHSC cost. */
-function AccessorySheet({ open, onClose, s, set, list, mfrs }) {
+/* Chargers, or accessories: the order's companies' lists (every company's before one is picked), the Other items of that kind,
+   plus any other one typed in with its BHSC cost. */
+function AccessorySheet({ open, onClose, s, set, kind, mfrs }) {
+  const word = kind === "charger" ? "charger" : "accessory", words = kind === "charger" ? "chargers" : "accessories";
+  const allCos = [...MFRS.map(([n]) => n), ...Object.keys(ADDONS)].filter((n, i, a) => n !== OTHER_ITEMS && a.indexOf(n) === i);
+  const cos = mfrs.length ? mfrs : allCos;
+  const of = (mfr) => (ADDONS[mfr] || []).filter((a) => addonKind(a) === kind);
+  const others = of(OTHER_ITEMS);
+  const found = cos.some((mfr) => of(mfr).length) || others.length > 0;
   const [name, setName] = useState("");
   const [cost, setCost] = useState("");
   const has = (nm) => s.addons.some((a) => a.name === nm);
-  const toggle = (nm, p, on) => set({ addons: on ? [...s.addons, { name: nm, price: p }] : s.addons.filter((a) => a.name !== nm) });
+  const toggle = (nm, p, on) => set({ addons: on ? [...s.addons, { name: nm, price: p, kind }] : s.addons.filter((a) => a.name !== nm) });
   const c = parseFloat(String(cost).replace(/[$,\s]/g, ""));
   const ok = name.trim() && c > 0 && !has(name.trim());
   const add = () => {
     if (!ok) return;
-    set({ addons: [...s.addons, { name: name.trim(), cost: c, price: accessoryPrice(c), custom: true }] });
+    set({ addons: [...s.addons, { name: name.trim(), cost: c, price: accessoryPrice(c), custom: true, kind }] });
     setName(""); setCost("");
   };
   const sum = s.addons.reduce((a, x) => a + x.price, 0);
   return (
-    <Sheet open={open} onClose={onClose} title="Accessories">
+    <Sheet open={open} onClose={onClose} title={kind === "charger" ? "Chargers" : "Accessories"}>
       <div className="grid grid-cols-1 gap-6 pb-2">
-        {/* each company's chargers, then its accessories */}
-        {mfrs.flatMap((mfr) => ["charger", "accessory"].map((kind) => {
-          const items = (ADDONS[mfr] || []).filter((a) => addonKind(a) === kind);
+        {!mfrs.length && found && <p className="px-4 text-[13px] text-label2">No manufacturer picked yet, so every company’s {words} are listed.</p>}
+        {cos.map((mfr) => {
+          const items = of(mfr);
           return items.length ? (
-            <Group key={`${mfr}-${kind}`} header={`${mfr} ${kind === "charger" ? "chargers" : "accessories"}`}>
+            <Group key={mfr} header={`${mfr} ${words}`}>
               {items.map(([nm, p], j) => (
                 <Row key={nm} last={j === items.length - 1}>
                   <span className="min-w-0 flex-1"><span className="block truncate text-[17px]">{nm}</span><span className="tnum block text-[13px] text-label2">{money(p)}</span></span>
@@ -374,27 +384,27 @@ function AccessorySheet({ open, onClose, s, set, list, mfrs }) {
               ))}
             </Group>
           ) : null;
-        }))}
-        {(ADDONS[OTHER_ITEMS] || []).length > 0 && (
+        })}
+        {others.length > 0 && (
           <Group header="Other items">
-            {ADDONS[OTHER_ITEMS].map(([nm, p], j) => (
-              <Row key={nm} last={j === ADDONS[OTHER_ITEMS].length - 1}>
+            {others.map(([nm, p], j) => (
+              <Row key={nm} last={j === others.length - 1}>
                 <span className="min-w-0 flex-1"><span className="block truncate text-[17px]">{nm}</span><span className="tnum block text-[13px] text-label2">{money(p)}</span></span>
                 <Switch checked={has(nm)} onChange={(on) => toggle(nm, p, on)} label={nm} />
               </Row>
             ))}
           </Group>
         )}
-        {!list.length && (
-          <p className="px-4 text-[15px] text-label2">{mfrs.length ? `No accessory list for ${mfrs.join(" or ")} yet.` : "Choose a manufacturer to see its accessories."} Add one below with its BHSC cost.</p>
+        {!found && (
+          <p className="px-4 text-[15px] text-label2">No {word} list for {mfrs.length ? mfrs.join(" or ") : "any company"} yet. Add one below with its BHSC cost.</p>
         )}
 
-        <Group header="Other accessory" footer={c > 0 ? `Patient price ${money(accessoryPrice(c))} (cost ${money(c)} × ${POLICY.markup})` : `Enter BHSC’s cost; the patient price is cost × ${POLICY.markup}.`}>
-          <FieldRow label="Name" value={name} onChange={setName} placeholder="e.g. TV Streamer" />
+        <Group header={`Other ${word}`} footer={c > 0 ? `Patient price ${money(accessoryPrice(c))} (cost ${money(c)} × ${POLICY.markup})` : `Enter BHSC’s cost; the patient price is cost × ${POLICY.markup}.`}>
+          <FieldRow label="Name" value={name} onChange={setName} placeholder={kind === "charger" ? "e.g. Charger case" : "e.g. TV Streamer"} />
           <FieldRow label="BHSC cost" value={cost} onChange={setCost} placeholder="$0.00" inputMode="decimal" last
             onKeyDown={(e) => e.key === "Enter" && add()} />
         </Group>
-        <Capsule onClick={add} disabled={!ok} className="justify-self-start"><Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />Add accessory</Capsule>
+        <Capsule onClick={add} disabled={!ok} className="justify-self-start"><Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />Add {word}</Capsule>
 
         {s.addons.length > 0 && <p className="px-4 text-[13px] text-label2">{s.addons.length} added · {money(sum)}. Close this sheet when you’re done.</p>}
       </div>
