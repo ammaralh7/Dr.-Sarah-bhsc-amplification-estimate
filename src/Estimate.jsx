@@ -6,7 +6,7 @@ import { UndoPill } from "@/components/ui/undo-pill";
 import { EarOrder, blankEar } from "@/components/order";
 import { cn } from "@/lib/utils";
 import {
-  MODELS, ADDONS, OTHER_ITEMS, TIERS, FEES, MFRS, STYLES, money, fits, isCros, styleAvailable, modelsFor, billingCode, quoteLines, quoteTotal, modelKey,
+  MODELS, ADDONS, OTHER_ITEMS, addonKind, TIERS, FEES, MFRS, STYLES, money, fits, isCros, styleAvailable, modelsFor, billingCode, quoteLines, quoteTotal, modelKey,
   EAR_NAMES, mixed, earsInUse, earModel, orderReady, orderMfrs, accessoriesFor, accessoryPrice, earPrice, MIXED_CONFIRMED, refund, crosPair, includedText,
   POLICY, pct, programOf,
 } from "@/lib/pricing";
@@ -361,10 +361,11 @@ function AccessorySheet({ open, onClose, s, set, list, mfrs }) {
   return (
     <Sheet open={open} onClose={onClose} title="Accessories">
       <div className="grid grid-cols-1 gap-6 pb-2">
-        {mfrs.map((mfr) => {
-          const items = ADDONS[mfr] || [];
+        {/* each company's chargers, then its accessories */}
+        {mfrs.flatMap((mfr) => ["charger", "accessory"].map((kind) => {
+          const items = (ADDONS[mfr] || []).filter((a) => addonKind(a) === kind);
           return items.length ? (
-            <Group key={mfr} header={`${mfr} accessories`}>
+            <Group key={`${mfr}-${kind}`} header={`${mfr} ${kind === "charger" ? "chargers" : "accessories"}`}>
               {items.map(([nm, p], j) => (
                 <Row key={nm} last={j === items.length - 1}>
                   <span className="min-w-0 flex-1"><span className="block truncate text-[17px]">{nm}</span><span className="tnum block text-[13px] text-label2">{money(p)}</span></span>
@@ -373,7 +374,7 @@ function AccessorySheet({ open, onClose, s, set, list, mfrs }) {
               ))}
             </Group>
           ) : null;
-        })}
+        }))}
         {(ADDONS[OTHER_ITEMS] || []).length > 0 && (
           <Group header="Other items">
             {ADDONS[OTHER_ITEMS].map(([nm, p], j) => (

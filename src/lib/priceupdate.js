@@ -278,9 +278,9 @@ export function nextData({ changes, pin, brands, columns = {} }) {
   // markup re-prices them all
   const acc = JSON.parse(JSON.stringify(ADDONS));
   changes.filter((c) => c.type === "acc").forEach((c) => { const a = (acc[c.mfr] || []).find(([n]) => n === c.name); if (a) a[1] = c.newPrice; });
-  changes.filter((c) => c.type === "accNew" && c.add && !goneCos.has(c.mfr)).forEach((c) => { (acc[c.mfr] ||= []).push([c.name, c.newPrice]); });
+  changes.filter((c) => c.type === "accNew" && c.add && !goneCos.has(c.mfr)).forEach((c) => { (acc[c.mfr] ||= []).push(c.kind ? [c.name, c.newPrice, c.kind] : [c.name, c.newPrice]); });
   goneCos.forEach((co) => { delete acc[co]; });
-  const addons = Object.fromEntries(Object.entries(acc).map(([mf, items]) => [mf, items.map(([n, pr]) => [n, round2(pr / POLICY.markup * policy.markup)])]));
+  const addons = Object.fromEntries(Object.entries(acc).map(([mf, items]) => [mf, items.map(([n, pr, k]) => (k ? [n, round2(pr / POLICY.markup * policy.markup), k] : [n, round2(pr / POLICY.markup * policy.markup)]))]));
   return { v: 1, updated: today(), lists, models, costs, raw, mfrs, pricing: policy, addons, columns: { ...COLUMNS, ...columns }, pin: pin || STATE.pin || undefined };
 }
 

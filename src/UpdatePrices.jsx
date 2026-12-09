@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Download, KeyRound, Lock, Plus, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-react";
 import { NavBar, ThemeButton, SearchField, Pills, Capsule, Confirm } from "@/components/ios";
-import { MODELS, MFRS, PRICE_LISTS, TIERS, FAMILIES, HAS_COSTS, POLICY, ADDONS, OTHER_ITEMS, famStyle, modelKey, money, tierFor, pct, programOf, programsFor, accessoryPrice } from "@/lib/pricing";
+import { MODELS, MFRS, PRICE_LISTS, TIERS, FAMILIES, HAS_COSTS, POLICY, ADDONS, OTHER_ITEMS, addonKind, famStyle, modelKey, money, tierFor, pct, programOf, programsFor, accessoryPrice } from "@/lib/pricing";
 import { readPriceList, pastes, styleLabel, checkPin, makePin, nextData, savedPage, downloadPage, useData } from "@/lib/priceupdate";
 import { ruleName } from "@/lib/smartread";
 import PricingEditor from "@/PricingEditor";
@@ -363,11 +363,12 @@ function Edit({ count, staged, onBack, onStage, onReview }) {
   const exists = nm.name.trim() && MODELS.some((m) => modelKey(m[0], m[1], m[2]) === nkey);
   const flash = (t) => { setNote(t); setTimeout(() => setNote(""), 4000); };
   const accMfr = kind === "other" ? OTHER_ITEMS : ac.mfr, accName = ac.name.trim(), acost = price(ac.cost);
+  const accWord = kind === "charger" ? "charger" : kind === "acc" ? "accessory" : "item";
   const accKey = `acc|${accMfr}|${accName}`;
   const accExists = !!accName && ((ADDONS[accMfr] || []).some(([n]) => n.toLowerCase() === accName.toLowerCase())
     || staged.some((x) => x.type === "accNew" && x.key.toLowerCase() === accKey.toLowerCase()));
   const addAccessory = () => {
-    onStage([{ type: "accNew", key: accKey, mfr: accMfr, name: accName, cost: acost, newPrice: accessoryPrice(acost), add: true }]);
+    onStage([{ type: "accNew", key: accKey, mfr: accMfr, name: accName, cost: acost, newPrice: accessoryPrice(acost), add: true, ...(kind === "other" ? {} : { kind: kind === "charger" ? "charger" : "accessory" }) }]);
     flash(`${accName} added to the changes.`);
     setAc((p) => ({ ...p, name: "", cost: "" }));
   };
@@ -443,7 +444,7 @@ function Edit({ count, staged, onBack, onStage, onReview }) {
         <section aria-label="Add a product" className={cn(card, "grid content-start gap-3 p-5")}>
           <h2 className="text-[18px] font-semibold">Add a product</h2>
           <Pills label="Product" value={kind} onChange={setKind}
-            options={[{ value: "aid", label: "Hearing aid" }, { value: "acc", label: "Accessory or charger", title: "A manufacturer's accessory, charger or part" }, { value: "other", label: "Other", title: "An item for every manufacturer, e.g. batteries or a cleaning kit" }]} />
+            options={[{ value: "aid", label: "Hearing aid" }, { value: "acc", label: "Accessory", title: "A manufacturer's accessory, e.g. a TV streamer or remote" }, { value: "charger", label: "Charger", title: "A manufacturer's charger" }, { value: "other", label: "Other", title: "An item for every manufacturer, e.g. batteries or a cleaning kit" }]} />
           {kind === "aid" ? (<>
           <Pills label="Manufacturer" value={nm.mfr} onChange={(v) => setNm((p) => ({ ...p, mfr: v, prog: "" }))}
             options={[...MFRS.map(([n]) => ({ value: n, label: n })), { value: NEW, label: "+ New company", title: "A manufacturer the app doesn’t have yet" }]} />
@@ -479,23 +480,23 @@ function Edit({ count, staged, onBack, onStage, onReview }) {
           <Capsule className="h-10 justify-self-start px-4 text-[15px]" disabled={!nm.name.trim() || !nc || exists || !nmfr || (nm.prog === NEW && !typed)} onClick={addModel}><Plus className="h-4 w-4" strokeWidth={2.4} />Add model</Capsule>
           <p className="text-[12px] leading-snug text-label3">“Type” decides where it shows when choosing a hearing aid and which billing code the contract uses.</p>
           </>) : (<>
-          {kind === "acc" && (
+          {kind !== "other" && (
             <Pills label="Manufacturer" value={ac.mfr} onChange={(v) => setAc((p) => ({ ...p, mfr: v }))} options={MFRS.map(([n]) => ({ value: n, label: n }))} />
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="grid gap-1 text-[13px] font-semibold text-label2">Name
-              <input value={ac.name} onChange={(e) => setAc((p) => ({ ...p, name: e.target.value }))} placeholder={kind === "acc" ? "e.g. Charger Plus" : "e.g. Batteries (pack of 60)"} className={input} />
+              <input value={ac.name} onChange={(e) => setAc((p) => ({ ...p, name: e.target.value }))} placeholder={kind === "charger" ? "e.g. Charger Plus" : kind === "acc" ? "e.g. TV Streamer" : "e.g. Batteries (pack of 60)"} className={input} />
             </label>
             <label className="grid gap-1 text-[13px] font-semibold text-label2">BHSC cost
               <input inputMode="decimal" value={ac.cost} onChange={(e) => setAc((p) => ({ ...p, cost: e.target.value }))} placeholder="$0.00" className={input} />
             </label>
           </div>
           {acost && <div className="text-[14px]">Patients pay <b>{money(accessoryPrice(acost))}</b> <span className="text-label2">(BHSC cost × {POLICY.markup})</span></div>}
-          {accExists && <p className="text-[13px] text-warn-ink">{kind === "acc" ? `${ac.mfr} already has an accessory with this name.` : "There’s already an item with this name."}</p>}
-          <Capsule className="h-10 justify-self-start px-4 text-[15px]" disabled={!accName || !acost || accExists} onClick={addAccessory}><Plus className="h-4 w-4" strokeWidth={2.4} />{kind === "acc" ? "Add accessory" : "Add item"}</Capsule>
-          <p className="text-[12px] leading-snug text-label3">{kind === "acc"
-            ? `It shows in ${ac.mfr}’s accessory list when adding accessories to an estimate.`
-            : "Other items show in the accessory list of every estimate, whatever the manufacturer."}</p>
+          {accExists && <p className="text-[13px] text-warn-ink">{kind === "other" ? "There’s already an item with this name." : `${ac.mfr} already has a charger or accessory with this name.`}</p>}
+          <Capsule className="h-10 justify-self-start px-4 text-[15px]" disabled={!accName || !acost || accExists} onClick={addAccessory}><Plus className="h-4 w-4" strokeWidth={2.4} />{`Add ${accWord}`}</Capsule>
+          <p className="text-[12px] leading-snug text-label3">{kind === "other"
+            ? "Other items show in the accessory list of every estimate, whatever the manufacturer."
+            : `It shows under ${ac.mfr} ${kind === "charger" ? "chargers" : "accessories"} when adding accessories to an estimate.`}</p>
           </>)}
         </section>
       </div>
@@ -574,7 +575,8 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
   // a new model's style follows its type unless one was typed in
   const setType = (c, fam) => patch(c.key, c.autoStyle ? { fam, style: famStyle(fam), key: modelKey(c.mfr, c.name, famStyle(fam)) } : { fam });
   // a new line can also be an accessory or charger (that company's list) or an Other item (every company), and back
-  const KIND_OPTS = [{ value: "ACC", label: "Accessory or charger" }, { value: "OTHER", label: "Other" }];
+  const KIND_OPTS = [{ value: "ACC", label: "Accessory" }, { value: "CHARGER", label: "Charger" }, { value: "OTHER", label: "Other" }];
+  const kindVal = (c) => (c.mfr === OTHER_ITEMS ? "OTHER" : addonKind([c.name, 0, c.kind]) === "charger" ? "CHARGER" : "ACC");
   const famOpts = FAMILIES.map((f) => ({ value: f, label: FAM_LABEL[f] || f }));
   const retype = (c, v) => {
     if (c.type === "new" && FAMILIES.includes(v)) return setType(c, v);
@@ -582,11 +584,14 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
     const cost = c.type === "new" ? c.newCost : c.cost;
     const next = FAMILIES.includes(v)
       ? { type: "new", key: modelKey(home, c.name, famStyle(v)), mfr: home, name: c.name, style: famStyle(v), fam: v, autoStyle: true, newCost: cost, newTier: tierFor(cost), add: true }
-      : { type: "accNew", key: `acc|${v === "OTHER" ? OTHER_ITEMS : home}|${c.name}`, mfr: v === "OTHER" ? OTHER_ITEMS : home, name: c.name, cost, newPrice: accessoryPrice(cost), add: true, homeMfr: home };
+      : { type: "accNew", key: `acc|${v === "OTHER" ? OTHER_ITEMS : home}|${c.name}`, mfr: v === "OTHER" ? OTHER_ITEMS : home, name: c.name, cost, newPrice: accessoryPrice(cost), add: true, homeMfr: home,
+          ...(v === "OTHER" ? {} : { kind: v === "CHARGER" ? "charger" : "accessory" }) };
+    // a charger ↔ accessory switch keeps the same row (same key): just set its kind
+    if (c.type === "accNew" && next.key === c.key) return patch(c.key, { kind: next.kind, add: true });
     // the same item already on the review (e.g. a list line read both ways) is kept once, ticked
     setStaged((p) => {
       const twin = p.find((x) => x !== c && x.key === next.key);
-      return twin ? p.filter((x) => x !== c).map((x) => (x === twin ? { ...x, add: true } : x)) : p.map((x) => (x === c ? next : x));
+      return twin ? p.filter((x) => x !== c).map((x) => (x === twin ? { ...x, add: true, ...(next.kind ? { kind: next.kind } : {}) } : x)) : p.map((x) => (x === c ? next : x));
     });
   };
   const prices = staged.filter((c) => c.type === "price"), added = staged.filter((c) => c.type === "new"), missing = staged.filter((c) => c.type === "missing");
@@ -703,14 +708,14 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
                 </tr>
               ))}
               {(accChanges.length > 0 || accNew.length > 0) && (
-                <tr><td colSpan={4} className={cn(head, "border-t border-sep pt-4")}>Accessories <span className="normal-case tracking-normal text-label3">— patient price = BHSC cost × {POLICY.markup}</span></td>
+                <tr><td colSpan={4} className={cn(head, "border-t border-sep pt-4")}>Accessories and chargers <span className="normal-case tracking-normal text-label3">— patient price = BHSC cost × {POLICY.markup}</span></td>
                   <td className={cn(cell, "border-t-0 whitespace-nowrap text-right text-[13px]")}>{accNew.length > 0 && <>
                     <button type="button" onClick={() => tickAll(accNew, true)} className="font-semibold text-tint">Tick all</button> · <button type="button" onClick={() => tickAll(accNew, false)} className="font-semibold text-tint">None</button></>}
                   </td></tr>
               )}
               {accChanges.map((c) => (
                 <tr key={c.key}>
-                  <td className={cell}><b className="text-[15px]">{c.name}</b><div className="text-[12px] text-label3">{c.mfr} · accessory</div></td>
+                  <td className={cell}><b className="text-[15px]">{c.name}</b><div className="text-[12px] text-label3">{c.mfr} · {addonKind([c.name, 0, c.kind])}</div></td>
                   <td className={cn(cell, "tnum whitespace-nowrap")}>{usd(c.cost)}</td>
                   <td className={cell} />
                   <td className={cn(cell, "tnum whitespace-nowrap text-right")}><s className="text-label3">{money(c.oldPrice)}</s> → <b>{money(c.newPrice)}</b></td>
@@ -722,10 +727,10 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
                   <td className={cell}><b className="text-[15px]">{c.name}</b>
                     <div className="mt-1 flex flex-wrap items-center gap-1 text-[12px] text-label3">
                       {styling === c.key ? (
-                        <Pills aria={`Type for ${c.name}`} value={c.mfr === OTHER_ITEMS ? "OTHER" : "ACC"} onChange={(v) => { retype(c, v); setStyling(null); }}
+                        <Pills aria={`Type for ${c.name}`} value={kindVal(c)} onChange={(v) => { retype(c, v); setStyling(null); }}
                           options={[...KIND_OPTS, ...((c.homeMfr || c.mfr !== OTHER_ITEMS) ? famOpts : [])]} className="[&_button]:h-6 [&_button]:px-1.5 [&_button]:text-[12px]" />
                       ) : (
-                        <>{c.mfr === OTHER_ITEMS ? "Other item" : `${c.mfr} · new accessory`} ·
+                        <>{c.mfr === OTHER_ITEMS ? "Other item" : `${c.mfr} · new ${kindVal(c) === "CHARGER" ? "charger" : "accessory"}`} ·
                           <button type="button" aria-label={`Change type of ${c.name}`} onClick={() => setStyling(c.key)} className="font-semibold text-tint">Change</button></>
                       )}
                     </div>

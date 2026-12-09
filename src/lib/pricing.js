@@ -121,6 +121,8 @@ export const orderReady = (s) => !!s.n && earsInUse(s).every((e) => earModel(e))
 export const orderMfrs = (s) => [...new Set(earsInUse(s).map((e) => e.mfr).filter(Boolean))];
 // Accessories that belong to no one manufacturer (batteries, cleaning kits…), added in Update prices: shown for every order
 export const OTHER_ITEMS = "Other";
+// A company's add-on is a charger or an accessory: [name, price, kind?]; one saved without a kind goes by its name
+export const addonKind = (item) => item[2] || (/charg/i.test(item[0]) ? "charger" : "accessory");
 export const accessoriesFor = (s) => [...orderMfrs(s).flatMap((mfr) => ADDONS[mfr] || []), ...(ADDONS[OTHER_ITEMS] || [])];
 
 /* Billing codes as on BHSC's purchase agreement (page 2). Hearing aids: CIC/IIC → CIC, RIC → BTE.
