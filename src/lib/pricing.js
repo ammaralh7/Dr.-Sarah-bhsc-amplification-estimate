@@ -31,7 +31,7 @@ export const DEFAULT_POLICY = {
   tiers: [[410, 800], [515, 1025], [615, 1230], [760, 1515], [900, 1790], [1055, 2210], [1230, 2465], [1395, 2780], [1650, 3300], [1870, 3850], [2015, 4025]],
   bands: [210, 301, 380, 460, 551, 652, 763, 901, 1011, 1201, 1361],
   fit: [595, 845], ship: 25, molds: [115, 215], codes: [130, 160, 55],
-  markup: 1.2, laceFrom: 7, visits: 4, returnKeep: 0.05, serviceFee: [200, 300],
+  markup: 1.5, laceFrom: 7, visits: 4, returnKeep: 0.05, serviceFee: [200, 300],
 };
 export const POLICY = {};
 export const TIERS = {};
@@ -66,7 +66,7 @@ export const MFRS = companies(MODELS, SAVED?.mfrs || []);
 export const STYLES = [["RIC", "Receiver in canal"], ["BTE", "Behind the ear"], ["ITE", "In the ear"], ["ITC", "In the canal"], ["CIC", "Completely in canal"], ["IIC", "Invisible in canal"]];
 const CODES = { CIC: ["V5254","V5258"], IIC: ["V5254","V5258"], ITC: ["V5255","V5259"], ITE: ["V5256","V5260"], BTE: ["V5257","V5261"], RIC: ["V5257","V5261"] };
 
-// Whole dollars as before; cents only when there are any (accessories are cost × 1.2).
+// Whole dollars as before; cents only when there are any (accessories are cost × the markup).
 export const money = (n) => "$" + (Math.round(n * 100) % 100
   ? n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   : Math.round(n).toLocaleString("en-US"));
@@ -96,7 +96,7 @@ export const modelsFor = (mfr, st, prog = null) => MODELS.map((m, i) => [m, i]).
 export const hasLace = (tiers) => tiers.some((t) => t >= POLICY.laceFrom);
 export const includedText = (tiers) => `Includes up to ${POLICY.visits} follow-up visits in the first year${hasLace(tiers) ? " and the LACE AI program" : ""}.`;
 
-/* Accessories: patient price = BHSC cost × the markup (1.2 in 2026), to the cent. */
+/* Accessories: patient price = BHSC cost × the markup (1.5, Dec 2026), to the cent. */
 export const accessoryPrice = (cost) => Math.round(cost * POLICY.markup * 100) / 100;
 
 /* Two different aids (one per ear). Not yet confirmed with BHSC — change here once it is:
@@ -119,7 +119,9 @@ export const crosPair = (s) => mixed(s) && earsInUse(s).some((e) => { const m = 
 const earAmount = (s, m) => (crosPair(s) ? TIERS[m[4]][0] : earPrice(m[4]));
 export const orderReady = (s) => !!s.n && earsInUse(s).every((e) => earModel(e));
 export const orderMfrs = (s) => [...new Set(earsInUse(s).map((e) => e.mfr).filter(Boolean))];
-export const accessoriesFor = (s) => orderMfrs(s).flatMap((mfr) => ADDONS[mfr] || []);
+// Accessories that belong to no one manufacturer (batteries, cleaning kits…), added in Update prices: shown for every order
+export const OTHER_ITEMS = "Other";
+export const accessoriesFor = (s) => [...orderMfrs(s).flatMap((mfr) => ADDONS[mfr] || []), ...(ADDONS[OTHER_ITEMS] || [])];
 
 /* Billing codes as on BHSC's purchase agreement (page 2). Hearing aids: CIC/IIC → CIC, RIC → BTE.
    CROS/BiCROS: ITE, ITC (CIC/IIC too) or BTE (RIC too) per side; binaural systems by the two sides. */

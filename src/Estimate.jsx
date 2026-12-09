@@ -6,7 +6,7 @@ import { UndoPill } from "@/components/ui/undo-pill";
 import { EarOrder, blankEar } from "@/components/order";
 import { cn } from "@/lib/utils";
 import {
-  MODELS, ADDONS, TIERS, FEES, MFRS, STYLES, money, fits, isCros, styleAvailable, modelsFor, billingCode, quoteLines, quoteTotal, modelKey,
+  MODELS, ADDONS, OTHER_ITEMS, TIERS, FEES, MFRS, STYLES, money, fits, isCros, styleAvailable, modelsFor, billingCode, quoteLines, quoteTotal, modelKey,
   EAR_NAMES, mixed, earsInUse, earModel, orderReady, orderMfrs, accessoriesFor, accessoryPrice, earPrice, MIXED_CONFIRMED, refund, crosPair, includedText,
   POLICY, pct, programOf,
 } from "@/lib/pricing";
@@ -374,6 +374,16 @@ function AccessorySheet({ open, onClose, s, set, list, mfrs }) {
             </Group>
           ) : null;
         })}
+        {(ADDONS[OTHER_ITEMS] || []).length > 0 && (
+          <Group header="Other items">
+            {ADDONS[OTHER_ITEMS].map(([nm, p], j) => (
+              <Row key={nm} last={j === ADDONS[OTHER_ITEMS].length - 1}>
+                <span className="min-w-0 flex-1"><span className="block truncate text-[17px]">{nm}</span><span className="tnum block text-[13px] text-label2">{money(p)}</span></span>
+                <Switch checked={has(nm)} onChange={(on) => toggle(nm, p, on)} label={nm} />
+              </Row>
+            ))}
+          </Group>
+        )}
         {!list.length && (
           <p className="px-4 text-[15px] text-label2">{mfrs.length ? `No accessory list for ${mfrs.join(" or ")} yet.` : "Choose a manufacturer to see its accessories."} Add one below with its BHSC cost.</p>
         )}

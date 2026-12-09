@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Download, KeyRound, Lock, Plus, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-react";
 import { NavBar, ThemeButton, SearchField, Pills, Capsule, Confirm } from "@/components/ios";
-import { MODELS, MFRS, PRICE_LISTS, TIERS, FAMILIES, HAS_COSTS, POLICY, famStyle, modelKey, money, tierFor, pct, programOf, programsFor } from "@/lib/pricing";
+import { MODELS, MFRS, PRICE_LISTS, TIERS, FAMILIES, HAS_COSTS, POLICY, ADDONS, OTHER_ITEMS, famStyle, modelKey, money, tierFor, pct, programOf, programsFor, accessoryPrice } from "@/lib/pricing";
 import { readPriceList, pastes, styleLabel, checkPin, makePin, nextData, savedPage, downloadPage, useData } from "@/lib/priceupdate";
 import { ruleName } from "@/lib/smartread";
 import PricingEditor from "@/PricingEditor";
@@ -341,6 +341,9 @@ function Edit({ count, staged, onBack, onStage, onReview }) {
   const [pick, setPick] = useState(null);
   const [cost, setCost] = useState("");
   const [nm, setNm] = useState({ mfr: "Oticon", company: "", prog: "", progName: "", name: "", style: "", fam: "RIC", cost: "" });
+  // Add a product: a hearing aid, a company's accessory or charger, or an item for every company (Other)
+  const [kind, setKind] = useState("aid");
+  const [ac, setAc] = useState({ mfr: "Oticon", name: "", cost: "" });
   const [note, setNote] = useState("");
   const costRef = useRef(null);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -359,6 +362,15 @@ function Edit({ count, staged, onBack, onStage, onReview }) {
   const nkey = modelKey(nmfr, nm.name.trim(), nstyle);
   const exists = nm.name.trim() && MODELS.some((m) => modelKey(m[0], m[1], m[2]) === nkey);
   const flash = (t) => { setNote(t); setTimeout(() => setNote(""), 4000); };
+  const accMfr = kind === "other" ? OTHER_ITEMS : ac.mfr, accName = ac.name.trim(), acost = price(ac.cost);
+  const accKey = `acc|${accMfr}|${accName}`;
+  const accExists = !!accName && ((ADDONS[accMfr] || []).some(([n]) => n.toLowerCase() === accName.toLowerCase())
+    || staged.some((x) => x.type === "accNew" && x.key.toLowerCase() === accKey.toLowerCase()));
+  const addAccessory = () => {
+    onStage([{ type: "accNew", key: accKey, mfr: accMfr, name: accName, cost: acost, newPrice: accessoryPrice(acost), add: true }]);
+    flash(`${accName} added to the changes.`);
+    setAc((p) => ({ ...p, name: "", cost: "" }));
+  };
 
   const setPrice = () => {
     const m = pick;
@@ -396,7 +408,7 @@ function Edit({ count, staged, onBack, onStage, onReview }) {
           <h2 className="text-[18px] font-semibold">Change a price</h2>
           <SearchField value={q} onChange={(v) => { setQ(v); setPick(null); }} placeholder="Search, e.g. Intent 2 or Omega 24" />
           {!words.length && <p className="text-[14px] leading-snug text-label2">Type part of the model’s name to find it, then enter its new BHSC price. The tier and patient prices update by themselves.</p>}
-          {words.length > 0 && !hits.length && <p className="text-[14px] text-label2">No models match. To add a new one, use “Add a new model”.</p>}
+          {words.length > 0 && !hits.length && <p className="text-[14px] text-label2">No models match. To add a new one, use “Add a product”.</p>}
           {hits.length > 0 && !pick && (
             <ul className="-mx-1 grid">
               {hits.map((m) => (
@@ -428,8 +440,11 @@ function Edit({ count, staged, onBack, onStage, onReview }) {
           )}
         </section>
 
-        <section aria-label="Add a new model" className={cn(card, "grid content-start gap-3 p-5")}>
-          <h2 className="text-[18px] font-semibold">Add a new model</h2>
+        <section aria-label="Add a product" className={cn(card, "grid content-start gap-3 p-5")}>
+          <h2 className="text-[18px] font-semibold">Add a product</h2>
+          <Pills label="Product" value={kind} onChange={setKind}
+            options={[{ value: "aid", label: "Hearing aid" }, { value: "acc", label: "Accessory or charger", title: "A manufacturer's accessory, charger or part" }, { value: "other", label: "Other", title: "An item for every manufacturer, e.g. batteries or a cleaning kit" }]} />
+          {kind === "aid" ? (<>
           <Pills label="Manufacturer" value={nm.mfr} onChange={(v) => setNm((p) => ({ ...p, mfr: v, prog: "" }))}
             options={[...MFRS.map(([n]) => ({ value: n, label: n })), { value: NEW, label: "+ New company", title: "A manufacturer the app doesn’t have yet" }]} />
           {nm.mfr === NEW && (
@@ -463,6 +478,25 @@ function Edit({ count, staged, onBack, onStage, onReview }) {
           {exists && <p className="text-[13px] text-warn-ink">This model is already in the app — change its price on the left.</p>}
           <Capsule className="h-10 justify-self-start px-4 text-[15px]" disabled={!nm.name.trim() || !nc || exists || !nmfr || (nm.prog === NEW && !typed)} onClick={addModel}><Plus className="h-4 w-4" strokeWidth={2.4} />Add model</Capsule>
           <p className="text-[12px] leading-snug text-label3">“Type” decides where it shows when choosing a hearing aid and which billing code the contract uses.</p>
+          </>) : (<>
+          {kind === "acc" && (
+            <Pills label="Manufacturer" value={ac.mfr} onChange={(v) => setAc((p) => ({ ...p, mfr: v }))} options={MFRS.map(([n]) => ({ value: n, label: n }))} />
+          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="grid gap-1 text-[13px] font-semibold text-label2">Name
+              <input value={ac.name} onChange={(e) => setAc((p) => ({ ...p, name: e.target.value }))} placeholder={kind === "acc" ? "e.g. Charger Plus" : "e.g. Batteries (pack of 60)"} className={input} />
+            </label>
+            <label className="grid gap-1 text-[13px] font-semibold text-label2">BHSC cost
+              <input inputMode="decimal" value={ac.cost} onChange={(e) => setAc((p) => ({ ...p, cost: e.target.value }))} placeholder="$0.00" className={input} />
+            </label>
+          </div>
+          {acost && <div className="text-[14px]">Patients pay <b>{money(accessoryPrice(acost))}</b> <span className="text-label2">(BHSC cost × {POLICY.markup})</span></div>}
+          {accExists && <p className="text-[13px] text-warn-ink">{kind === "acc" ? `${ac.mfr} already has an accessory with this name.` : "There’s already an item with this name."}</p>}
+          <Capsule className="h-10 justify-self-start px-4 text-[15px]" disabled={!accName || !acost || accExists} onClick={addAccessory}><Plus className="h-4 w-4" strokeWidth={2.4} />{kind === "acc" ? "Add accessory" : "Add item"}</Capsule>
+          <p className="text-[12px] leading-snug text-label3">{kind === "acc"
+            ? `It shows in ${ac.mfr}’s accessory list when adding accessories to an estimate.`
+            : "Other items show in the accessory list of every estimate, whatever the manufacturer."}</p>
+          </>)}
         </section>
       </div>
 
@@ -669,7 +703,7 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
               ))}
               {accNew.map((c) => (
                 <tr key={c.key} className={cn(!c.add && "opacity-50")}>
-                  <td className={cell}><b className="text-[15px]">{c.name}</b><div className="text-[12px] text-label3">{c.mfr} · new accessory</div></td>
+                  <td className={cell}><b className="text-[15px]">{c.name}</b><div className="text-[12px] text-label3">{c.mfr === OTHER_ITEMS ? "Other item" : `${c.mfr} · new accessory`}</div></td>
                   <td className={cn(cell, "tnum whitespace-nowrap")}>{usd(c.cost)}</td>
                   <td className={cell} />
                   <td className={cn(cell, "tnum whitespace-nowrap text-right")}>{money(c.newPrice)}</td>

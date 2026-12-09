@@ -35,7 +35,7 @@ function parse(f) {
   if ([p.ship, ...p.molds, ...p.serviceFee].some((x) => !(x >= 0))) errs.push("Shipping, earmold and service fees can be 0 but not empty.");
   if (p.codes.some((x) => !(x >= 0))) errs.push("Enter the three fitting code charges.");
   else if (p.codes.reduce((a, c) => a + c, 0) > Math.min(...p.fit)) errs.push("The fitting codes add up to more than the fitting fee; the dispense code would be below $0.");
-  if (!(p.markup >= 1)) errs.push("The accessory markup must be 1 or more (1.2 = cost + 20%).");
+  if (!(p.markup >= 1)) errs.push("The accessory markup must be 1 or more (1.5 = cost + 50%).");
   if (!(p.laceFrom >= 1)) errs.push("Enter the tier LACE AI starts at.");
   if (!(p.visits >= 0)) errs.push("Enter how many follow-up visits are included.");
   if (!(p.returnKeep >= 0 && p.returnKeep < 1)) errs.push("The share BHSC keeps on a return is a percent below 100.");
@@ -116,7 +116,7 @@ export default function PricingEditor({ start = POLICY, onBack, onUse }) {
             {pair("Fitting, orientation & dispense", "fit")}
             {field("Shipping & handling", f.ship, (v) => set({ ship: v }), { pre: "$" })}
             {pair("Earmolds", "molds", { hint: "One earmold / two earmolds" })}
-            {field("Accessory price", f.markup, (v) => set({ markup: v }), { pre: "BHSC cost ×", hint: "1.2 = cost + 20%" })}
+            {field("Accessory price", f.markup, (v) => set({ markup: v }), { pre: "BHSC cost ×", hint: "1.5 = cost + 50%" })}
           </section>
           <section aria-label="Included" className={cn(card, "px-5 py-3")}>
             <h2 className="pb-1 text-[18px] font-semibold">Included with every hearing aid</h2>
