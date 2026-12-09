@@ -573,6 +573,22 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
   const patch = (key, v) => setStaged((p) => p.map((c) => (c.key === key ? { ...c, ...v } : c)));
   // a new model's style follows its type unless one was typed in
   const setType = (c, fam) => patch(c.key, c.autoStyle ? { fam, style: famStyle(fam), key: modelKey(c.mfr, c.name, famStyle(fam)) } : { fam });
+  // a new line can also be an accessory or charger (that company's list) or an Other item (every company), and back
+  const KIND_OPTS = [{ value: "ACC", label: "Accessory or charger" }, { value: "OTHER", label: "Other" }];
+  const famOpts = FAMILIES.map((f) => ({ value: f, label: FAM_LABEL[f] || f }));
+  const retype = (c, v) => {
+    if (c.type === "new" && FAMILIES.includes(v)) return setType(c, v);
+    const home = c.type === "new" ? c.mfr : c.homeMfr || (c.mfr !== OTHER_ITEMS ? c.mfr : null);
+    const cost = c.type === "new" ? c.newCost : c.cost;
+    const next = FAMILIES.includes(v)
+      ? { type: "new", key: modelKey(home, c.name, famStyle(v)), mfr: home, name: c.name, style: famStyle(v), fam: v, autoStyle: true, newCost: cost, newTier: tierFor(cost), add: true }
+      : { type: "accNew", key: `acc|${v === "OTHER" ? OTHER_ITEMS : home}|${c.name}`, mfr: v === "OTHER" ? OTHER_ITEMS : home, name: c.name, cost, newPrice: accessoryPrice(cost), add: true, homeMfr: home };
+    // the same item already on the review (e.g. a list line read both ways) is kept once, ticked
+    setStaged((p) => {
+      const twin = p.find((x) => x !== c && x.key === next.key);
+      return twin ? p.filter((x) => x !== c).map((x) => (x === twin ? { ...x, add: true } : x)) : p.map((x) => (x === c ? next : x));
+    });
+  };
   const prices = staged.filter((c) => c.type === "price"), added = staged.filter((c) => c.type === "new"), missing = staged.filter((c) => c.type === "missing");
   // lines of a list the app didn't recognise (often accessories) wait, folded, for a tick
   const fresh = added.filter((c) => !c.quiet), quiet = added.filter((c) => c.quiet);
@@ -655,8 +671,8 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
                     <div className="mt-1 flex flex-wrap items-center gap-1 text-[12px] text-label3">
                       {MFRS.some(([n]) => n === c.mfr) ? c.mfr : <b className="text-tint">New company: {c.mfr}</b>} ·
                       {styling === c.key ? (
-                        <Pills aria={`Type for ${c.name}`} value={c.fam} onChange={(v) => { setType(c, v); setStyling(null); }}
-                          options={FAMILIES.map((f) => ({ value: f, label: FAM_LABEL[f] || f }))} className="[&_button]:h-6 [&_button]:px-1.5 [&_button]:text-[12px]" />
+                        <Pills aria={`Type for ${c.name}`} value={c.fam} onChange={(v) => { retype(c, v); setStyling(null); }}
+                          options={[...famOpts, ...KIND_OPTS]} className="[&_button]:h-6 [&_button]:px-1.5 [&_button]:text-[12px]" />
                       ) : (
                         <>Style <b className="text-label2">{c.fam === "ALL" ? "all styles (shows under every style)" : FAM_LABEL[c.fam] || c.fam}</b>
                           <button type="button" aria-label={`Change style of ${c.name}`} onClick={() => setStyling(c.key)} className="font-semibold text-tint">Change</button></>
@@ -703,7 +719,17 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
               ))}
               {accNew.map((c) => (
                 <tr key={c.key} className={cn(!c.add && "opacity-50")}>
-                  <td className={cell}><b className="text-[15px]">{c.name}</b><div className="text-[12px] text-label3">{c.mfr === OTHER_ITEMS ? "Other item" : `${c.mfr} · new accessory`}</div></td>
+                  <td className={cell}><b className="text-[15px]">{c.name}</b>
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[12px] text-label3">
+                      {styling === c.key ? (
+                        <Pills aria={`Type for ${c.name}`} value={c.mfr === OTHER_ITEMS ? "OTHER" : "ACC"} onChange={(v) => { retype(c, v); setStyling(null); }}
+                          options={[...KIND_OPTS, ...((c.homeMfr || c.mfr !== OTHER_ITEMS) ? famOpts : [])]} className="[&_button]:h-6 [&_button]:px-1.5 [&_button]:text-[12px]" />
+                      ) : (
+                        <>{c.mfr === OTHER_ITEMS ? "Other item" : `${c.mfr} · new accessory`} ·
+                          <button type="button" aria-label={`Change type of ${c.name}`} onClick={() => setStyling(c.key)} className="font-semibold text-tint">Change</button></>
+                      )}
+                    </div>
+                  </td>
                   <td className={cn(cell, "tnum whitespace-nowrap")}>{usd(c.cost)}</td>
                   <td className={cell} />
                   <td className={cn(cell, "tnum whitespace-nowrap text-right")}>{money(c.newPrice)}</td>
