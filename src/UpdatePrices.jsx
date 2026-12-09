@@ -569,7 +569,9 @@ function policyDiff(a, b) {
 function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
   const [showQuiet, setShowQuiet] = useState(false);
   const [sure, setSure] = useState(false);
-  const [styling, setStyling] = useState(null);    // the new model whose style buttons are open         // "Save and remove …?" before a save that removes anything
+  const [styling, setStyling] = useState(null);    // the new model whose style buttons are open
+  const [flashKey, setFlashKey] = useState(null);  // a line just switched to another type lights up for a moment
+  const lit = (k) => { setFlashKey(k); setTimeout(() => setFlashKey((x) => (x === k ? null : x)), 1500); };         // "Save and remove …?" before a save that removes anything
   const drop = (key) => setStaged((p) => p.filter((c) => c.key !== key));
   const patch = (key, v) => setStaged((p) => p.map((c) => (c.key === key ? { ...c, ...v } : c)));
   // a new model's style follows its type unless one was typed in
@@ -578,25 +580,31 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
   const KIND_OPTS = [{ value: "ACC", label: "Accessory" }, { value: "CHARGER", label: "Charger" }, { value: "OTHER", label: "Other" }];
   const kindVal = (c) => (c.mfr === OTHER_ITEMS ? "OTHER" : addonKind([c.name, 0, c.kind]) === "charger" ? "CHARGER" : "ACC");
   const famOpts = FAMILIES.map((f) => ({ value: f, label: FAM_LABEL[f] || f }));
+  // a new line stays in the section it was first shown in (New models, or Accessories and chargers) whatever its type becomes
+  const sec = (c) => c.section || (c.type === "new" ? "models" : "acc");
   const retype = (c, v) => {
-    if (c.type === "new" && FAMILIES.includes(v)) return setType(c, v);
+    const keep = { section: sec(c), ...(c.quiet ? { quiet: true } : {}) };
+    if (c.type === "new" && FAMILIES.includes(v)) { setType(c, v); lit(c.autoStyle ? modelKey(c.mfr, c.name, famStyle(v)) : c.key); return; }
     const home = c.type === "new" ? c.mfr : c.homeMfr || (c.mfr !== OTHER_ITEMS ? c.mfr : null);
     const cost = c.type === "new" ? c.newCost : c.cost;
     const next = FAMILIES.includes(v)
       ? { type: "new", key: modelKey(home, c.name, famStyle(v)), mfr: home, name: c.name, style: famStyle(v), fam: v, autoStyle: true, newCost: cost, newTier: tierFor(cost), add: true }
       : { type: "accNew", key: `acc|${v === "OTHER" ? OTHER_ITEMS : home}|${c.name}`, mfr: v === "OTHER" ? OTHER_ITEMS : home, name: c.name, cost, newPrice: accessoryPrice(cost), add: true, homeMfr: home,
           ...(v === "OTHER" ? {} : { kind: v === "CHARGER" ? "charger" : "accessory" }) };
+    Object.assign(next, keep);
     // a charger ↔ accessory switch keeps the same row (same key): just set its kind
-    if (c.type === "accNew" && next.key === c.key) return patch(c.key, { kind: next.kind, add: true });
-    // the same item already on the review (e.g. a list line read both ways) is kept once, ticked
-    setStaged((p) => {
-      const twin = p.find((x) => x !== c && x.key === next.key);
-      return twin ? p.filter((x) => x !== c).map((x) => (x === twin ? { ...x, add: true, ...(next.kind ? { kind: next.kind } : {}) } : x)) : p.map((x) => (x === c ? next : x));
-    });
+    if (c.type === "accNew" && next.key === c.key) { patch(c.key, { kind: next.kind, add: true }); lit(c.key); return; }
+    // the switched line takes its new type where it stands; the same line read the other way (a model and an accessory) is dropped
+    const homeOf = (x) => (x.type === "new" ? x.mfr : x.homeMfr || x.mfr), nm = c.name.toLowerCase();
+    const twin = (x) => x.key === next.key || ((x.type === "new" || x.type === "accNew") && x.name.toLowerCase() === nm && homeOf(x) === home);
+    setStaged((p) => p.filter((x) => x === c || !twin(x)).map((x) => (x === c ? next : x)));
+    lit(next.key);
   };
   const prices = staged.filter((c) => c.type === "price"), added = staged.filter((c) => c.type === "new"), missing = staged.filter((c) => c.type === "missing");
   // lines of a list the app didn't recognise (often accessories) wait, folded, for a tick
-  const fresh = added.filter((c) => !c.quiet), quiet = added.filter((c) => c.quiet);
+  const isLine = (c) => c.type === "new" || c.type === "accNew";
+  const modelLines = staged.filter((c) => isLine(c) && sec(c) === "models"), accLines = staged.filter((c) => isLine(c) && sec(c) === "acc");
+  const fresh = modelLines.filter((c) => !c.quiet), quiet = modelLines.filter((c) => c.quiet);
   const pol = staged.find((c) => c.type === "policy"), diffs = pol ? policyDiff(POLICY, pol.policy) : [];
   const retiered = pol && HAS_COSTS && JSON.stringify(pol.policy.bands) !== JSON.stringify(POLICY.bands)
     ? MODELS.filter((m) => m[7] != null && !m[5] && pol.policy.bands.reduce((t, lo, i) => (m[7] >= lo ? i + 1 : t), 1) !== m[4]).length : 0;
@@ -618,6 +626,55 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
   const cell = "border-t border-sep px-4 py-2.5 align-middle";
   const nameCell = (c) => <td className={cell}><b className="text-[15px]">{c.name}</b> <span className="text-[14px] text-label2">· {c.style}</span><div className="text-[12px] text-label3">{c.mfr}{c.older ? " · was on an older list" : ""}</div></td>;
   const empty = !staged.length && !pin, none = !staged.some(counts) && !pin;
+  // one line of a pasted list, drawn by its current type wherever it stands
+  const modelRow = (c) => (
+    <tr key={c.key} className={cn("transition-colors duration-700", !c.add && "opacity-50", flashKey === c.key && "bg-tint-soft")}>
+      <td className={cell}><b className="text-[15px]">{c.name}</b> <button type="button" tabIndex={-1} title="Change the type" onClick={() => setStyling(c.key)} className="text-[14px] text-label2 hover:text-tint">· {c.style}</button>
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-[12px] text-label3">
+          {MFRS.some(([n]) => n === c.mfr) ? c.mfr : <b className="text-tint">New company: {c.mfr}</b>} ·
+          {styling === c.key ? (
+            <Pills aria={`Type for ${c.name}`} value={c.fam} onChange={(v) => { retype(c, v); setStyling(null); }}
+              options={[...famOpts, ...KIND_OPTS]} className="[&_button]:h-6 [&_button]:px-1.5 [&_button]:text-[12px]" />
+          ) : (
+            <>Style <b className="text-label2">{c.fam === "ALL" ? "all styles (shows under every style)" : FAM_LABEL[c.fam] || c.fam}</b>
+              <button type="button" aria-label={`Change style of ${c.name}`} onClick={() => setStyling(c.key)} className="font-semibold text-tint">Change</button></>
+          )}
+        </div>
+      </td>
+      <td className={cn(cell, "tnum")}><b className="text-[15px]">{usd(c.newCost)}</b></td>
+      <td className={cell}><span className="whitespace-nowrap rounded-full bg-tint-soft px-2.5 py-1 text-[13px] font-semibold text-tint">Tier {c.newTier}</span></td>
+      <td className={cn(cell, "tnum whitespace-nowrap text-right")}>{patient(c.newTier)}</td>
+      <td className={cn(cell, "text-right")}>
+        <label className="inline-flex items-center gap-2 font-semibold text-tint">
+          <input type="checkbox" checked={c.add} onChange={(e) => patch(c.key, { add: e.target.checked })} className="h-4 w-4 accent-[var(--tint)]" />Add
+        </label>
+      </td>
+    </tr>
+  );
+  const accRow = (c) => (
+    <tr key={c.key} className={cn("transition-colors duration-700", !c.add && "opacity-50", flashKey === c.key && "bg-tint-soft")}>
+      <td className={cell}><b className="text-[15px]">{c.name}</b>
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-[12px] text-label3">
+          {styling === c.key ? (
+            <Pills aria={`Type for ${c.name}`} value={kindVal(c)} onChange={(v) => { retype(c, v); setStyling(null); }}
+              options={[...KIND_OPTS, ...((c.homeMfr || c.mfr !== OTHER_ITEMS) ? famOpts : [])]} className="[&_button]:h-6 [&_button]:px-1.5 [&_button]:text-[12px]" />
+          ) : (
+            <><button type="button" tabIndex={-1} title="Change the type" onClick={() => setStyling(c.key)} className="hover:text-tint">{c.mfr === OTHER_ITEMS ? "Other item" : `${c.mfr} · new ${kindVal(c) === "CHARGER" ? "charger" : "accessory"}`}</button> ·
+              <button type="button" aria-label={`Change type of ${c.name}`} onClick={() => setStyling(c.key)} className="font-semibold text-tint">Change</button></>
+          )}
+        </div>
+      </td>
+      <td className={cn(cell, "tnum whitespace-nowrap")}>{usd(c.cost)}</td>
+      <td className={cell} />
+      <td className={cn(cell, "tnum whitespace-nowrap text-right")}>{money(c.newPrice)}</td>
+      <td className={cn(cell, "text-right")}>
+        <label className="inline-flex items-center gap-2 font-semibold text-tint">
+          <input type="checkbox" checked={c.add} onChange={(e) => patch(c.key, { add: e.target.checked })} className="h-4 w-4 accent-[var(--tint)]" />Add
+        </label>
+      </td>
+    </tr>
+  );
+  const lineRow = (c) => (c.type === "new" ? modelRow(c) : accRow(c));
 
   return (
     <>
@@ -670,30 +727,7 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
                   <span className="text-label2"> — often accessories; tick any that are new hearing aids.{quiet.some((c) => c.add) ? ` ${quiet.filter((c) => c.add).length} ticked.` : ""}</span>
                 </td></tr>
               )}
-              {[...fresh, ...(showQuiet ? quiet : [])].map((c) => (
-                <tr key={c.key} className={cn(!c.add && "opacity-50")}>
-                  <td className={cell}><b className="text-[15px]">{c.name}</b> <span className="text-[14px] text-label2">· {c.style}</span>
-                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[12px] text-label3">
-                      {MFRS.some(([n]) => n === c.mfr) ? c.mfr : <b className="text-tint">New company: {c.mfr}</b>} ·
-                      {styling === c.key ? (
-                        <Pills aria={`Type for ${c.name}`} value={c.fam} onChange={(v) => { retype(c, v); setStyling(null); }}
-                          options={[...famOpts, ...KIND_OPTS]} className="[&_button]:h-6 [&_button]:px-1.5 [&_button]:text-[12px]" />
-                      ) : (
-                        <>Style <b className="text-label2">{c.fam === "ALL" ? "all styles (shows under every style)" : FAM_LABEL[c.fam] || c.fam}</b>
-                          <button type="button" aria-label={`Change style of ${c.name}`} onClick={() => setStyling(c.key)} className="font-semibold text-tint">Change</button></>
-                      )}
-                    </div>
-                  </td>
-                  <td className={cn(cell, "tnum")}><b className="text-[15px]">{usd(c.newCost)}</b></td>
-                  <td className={cell}><span className="whitespace-nowrap rounded-full bg-tint-soft px-2.5 py-1 text-[13px] font-semibold text-tint">Tier {c.newTier}</span></td>
-                  <td className={cn(cell, "tnum whitespace-nowrap text-right")}>{patient(c.newTier)}</td>
-                  <td className={cn(cell, "text-right")}>
-                    <label className="inline-flex items-center gap-2 font-semibold text-tint">
-                      <input type="checkbox" checked={c.add} onChange={(e) => patch(c.key, { add: e.target.checked })} className="h-4 w-4 accent-[var(--tint)]" />Add
-                    </label>
-                  </td>
-                </tr>
-              ))}
+              {[...fresh, ...(showQuiet ? quiet : [])].map(lineRow)}
               {missing.length > 0 && <tr><td colSpan={5} className={cn(head, "border-t border-sep pt-4")}>Not on the new list <span className="normal-case tracking-normal text-label3">— kept unless you remove them</span></td></tr>}
               {missing.map((c) => (
                 <tr key={c.key} className={cn(c.remove && "opacity-60")}>
@@ -707,10 +741,10 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
                   </td>
                 </tr>
               ))}
-              {(accChanges.length > 0 || accNew.length > 0) && (
+              {(accChanges.length > 0 || accLines.length > 0) && (
                 <tr><td colSpan={4} className={cn(head, "border-t border-sep pt-4")}>Accessories and chargers <span className="normal-case tracking-normal text-label3">— patient price = BHSC cost × {POLICY.markup}</span></td>
-                  <td className={cn(cell, "border-t-0 whitespace-nowrap text-right text-[13px]")}>{accNew.length > 0 && <>
-                    <button type="button" onClick={() => tickAll(accNew, true)} className="font-semibold text-tint">Tick all</button> · <button type="button" onClick={() => tickAll(accNew, false)} className="font-semibold text-tint">None</button></>}
+                  <td className={cn(cell, "border-t-0 whitespace-nowrap text-right text-[13px]")}>{accLines.length > 0 && <>
+                    <button type="button" onClick={() => tickAll(accLines, true)} className="font-semibold text-tint">Tick all</button> · <button type="button" onClick={() => tickAll(accLines, false)} className="font-semibold text-tint">None</button></>}
                   </td></tr>
               )}
               {accChanges.map((c) => (
@@ -722,29 +756,7 @@ function Review({ staged, setStaged, pin, onDropPin, onMore, onSave }) {
                   <td className={cn(cell, "text-right")}><button type="button" onClick={() => drop(c.key)} className="font-semibold text-tint">Undo</button></td>
                 </tr>
               ))}
-              {accNew.map((c) => (
-                <tr key={c.key} className={cn(!c.add && "opacity-50")}>
-                  <td className={cell}><b className="text-[15px]">{c.name}</b>
-                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[12px] text-label3">
-                      {styling === c.key ? (
-                        <Pills aria={`Type for ${c.name}`} value={kindVal(c)} onChange={(v) => { retype(c, v); setStyling(null); }}
-                          options={[...KIND_OPTS, ...((c.homeMfr || c.mfr !== OTHER_ITEMS) ? famOpts : [])]} className="[&_button]:h-6 [&_button]:px-1.5 [&_button]:text-[12px]" />
-                      ) : (
-                        <>{c.mfr === OTHER_ITEMS ? "Other item" : `${c.mfr} · new ${kindVal(c) === "CHARGER" ? "charger" : "accessory"}`} ·
-                          <button type="button" aria-label={`Change type of ${c.name}`} onClick={() => setStyling(c.key)} className="font-semibold text-tint">Change</button></>
-                      )}
-                    </div>
-                  </td>
-                  <td className={cn(cell, "tnum whitespace-nowrap")}>{usd(c.cost)}</td>
-                  <td className={cell} />
-                  <td className={cn(cell, "tnum whitespace-nowrap text-right")}>{money(c.newPrice)}</td>
-                  <td className={cn(cell, "text-right")}>
-                    <label className="inline-flex items-center gap-2 font-semibold text-tint">
-                      <input type="checkbox" checked={c.add} onChange={(e) => patch(c.key, { add: e.target.checked })} className="h-4 w-4 accent-[var(--tint)]" />Add
-                    </label>
-                  </td>
-                </tr>
-              ))}
+              {accLines.map(lineRow)}
               {removes.length > 0 && <tr><td colSpan={5} className={cn(head, "border-t border-sep pt-4")}>Removed from the app</td></tr>}
               {goneCos.map((co) => {
                 const list = groupOf(co);
